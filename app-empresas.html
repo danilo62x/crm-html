@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>CRM — Vendas &amp; Contatos</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/crm.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app" data-guard="true">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const field = 'h-11 w-full rounded-lg border border-themed bg-transparent px-3 text-sm text-body outline-none focus:border-brand-300 focus-ring';
+    const SIZES = ['small', 'medium', 'large', 'enterprise'];
+
+    function buildColumns() {
+      const t = UI.t, icon = UI.icon, st = CRM.get();
+      return [
+        {
+          key: 'name', header: t('companies.columns.name'),
+          render: (c) => '<div class="flex items-center gap-3"><span class="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-50 font-bold text-brand-500 dark:bg-brand-500/15">' + c.name.charAt(0) + '</span><div><p class="font-medium text-heading">' + c.name + '</p><p class="text-xs text-muted">' + c.website + '</p></div></div>',
+        },
+        { key: 'industry', header: t('companies.columns.industry') },
+        { key: 'size', header: t('companies.columns.size'), render: (c) => UI.badge(t('companies.sizes.' + c.size), 'gray') },
+        { key: 'contacts', header: t('companies.columns.contacts'), sortable: false, render: (c) => st.contacts.filter((x) => x.companyId === c.id).length },
+        { key: 'value', header: t('companies.columns.value'), sortable: false, render: (c) => '<span class="font-semibold text-heading">' + UI.fmt(st.deals.filter((d) => d.companyId === c.id).reduce((s, d) => s + d.value, 0)) + '</span>' },
+        { key: 'actions', header: '', sortable: false, render: (c) => '<div class="flex justify-end"><button type="button" data-remove="' + c.id + '" class="rounded-md p-1.5 text-muted hover:bg-error-50 hover:text-error-600 dark:hover:bg-error-500/10" aria-label="' + t('common.delete') + '">' + icon('trash', { size: 16 }) + '</button></div>' },
+      ];
+    }
+
+    function refreshTable() {
+      UI.dataTable({ id: 'companies-table', columns: buildColumns(), rows: CRM.get().companies, pageSize: 8, searchKeys: ['name', 'industry', 'city'] });
+      UI.renderTable('companies-table');
+    }
+
+    function modalBody() {
+      const t = UI.t;
+      const sizes = SIZES.map((s) => '<option value="' + s + '"' + (s === 'medium' ? ' selected' : '') + '>' + t('companies.sizes.' + s) + '</option>').join('');
+      const lbl = (txt) => '<label class="mb-1.5 block text-sm font-medium text-heading">' + txt + '</label>';
+      return (
+        '<form data-company-form class="space-y-4">' +
+        '<div>' + lbl(t('companies.columns.name')) + '<input name="name" class="' + field + '" placeholder="Acme Inc."/><p data-err class="mt-1 hidden text-xs text-error-600"></p></div>' +
+        '<div class="grid grid-cols-2 gap-4"><div>' + lbl(t('companies.columns.industry')) + '<input name="industry" class="' + field + '" placeholder="Software"/></div><div>' + lbl(t('companies.columns.size')) + '<select name="size" class="' + field + '">' + sizes + '</select></div></div>' +
+        '<div class="grid grid-cols-2 gap-4"><div>' + lbl(t('companies.columns.website')) + '<input name="website" class="' + field + '" placeholder="acme.com"/></div><div>' + lbl(t('companies.columns.city')) + '<input name="city" class="' + field + '" placeholder="São Paulo"/></div></div>' +
+        '<div class="flex justify-end gap-2 pt-2"><button type="button" data-modal-close class="rounded-lg border border-themed px-4 py-2 text-sm font-medium text-body hover:bg-gray-50 dark:hover:bg-gray-800">' + t('common.cancel') + '</button><button type="submit" class="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600">' + t('common.save') + '</button></div>' +
+        '</form>'
+      );
+    }
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, st = CRM.get();
+      const action = '<button type="button" data-action="new-company" class="flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' + icon('plus', { size: 16 }) + ' ' + t('companies.new') + '</button>';
+
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({ title: t('companies.title'), subtitle: t('companies.subtitle'), action: action }) +
+        UI.dataTable({ id: 'companies-table', columns: buildColumns(), rows: st.companies, pageSize: 8, searchKeys: ['name', 'industry', 'city'] }) +
+        UI.modal('company-modal', { title: t('companies.newTitle'), body: modalBody(), size: 'md' });
+
+      UI.renderTable('companies-table');
+
+      const form = document.querySelector('[data-company-form]');
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        const err = form.querySelector('[data-err]');
+        if (!form.name.value.trim()) { err.textContent = t('companies.errors.name'); err.classList.remove('hidden'); return; }
+        CRM.addCompany({ name: form.name.value.trim(), industry: form.industry.value.trim(), size: form.size.value, website: form.website.value.trim(), city: form.city.value.trim() });
+        UI.notify(t('companies.created'), 'success');
+        UI.closeModal('company-modal');
+        refreshTable();
+      });
+    };
+
+    document.addEventListener('click', function (e) {
+      const t = UI.t;
+      if (e.target.closest('[data-action="new-company"]')) { UI.openModal('company-modal'); return; }
+      const rm = e.target.closest('[data-remove]');
+      if (rm) { CRM.removeCompany(Number(rm.getAttribute('data-remove'))); UI.notify(t('companies.removed'), 'success'); refreshTable(); }
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>CRM — Vendas &amp; Contatos</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/crm.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app" data-guard="true">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const cid = Number(new URLSearchParams(window.location.search).get('id'));
+    let tabItems = [];
+
+    // Self-contained tab switcher used by layout.js delegation.
+    window.onTabChange = function (idx, wrap) {
+      wrap.querySelectorAll('[data-tab]').forEach((b, i) => {
+        const active = i === idx;
+        b.className = '-mb-px inline-flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition ' +
+          (active ? 'border-brand-500 text-brand-600 dark:text-brand-400' : 'border-transparent text-muted hover:border-gray-300 hover:text-body dark:hover:border-gray-700');
+      });
+      const panel = wrap.querySelector('[data-tab-panel]');
+      if (panel && tabItems[idx]) panel.innerHTML = tabItems[idx].content;
+      if (idx === 2) bindNoteForm();
+    };
+
+    function overviewTab(contact) {
+      const t = UI.t, icon = UI.icon, st = CRM.get();
+      const fields = [
+        { icon: 'mail', label: t('contacts.columns.email'), value: contact.email },
+        { icon: 'phone', label: t('contacts.columns.phone'), value: contact.phone },
+        { icon: 'briefcase', label: t('contacts.columns.company'), value: Query.companyName(st.companies, contact.companyId) },
+        { icon: 'user', label: t('contacts.columns.title'), value: contact.title },
+        { icon: 'users', label: t('contacts.columns.owner'), value: contact.owner },
+        { icon: 'clock', label: t('contacts.createdAt'), value: UI.fmtDate(contact.createdAt) },
+      ];
+      return '<div class="grid gap-5 sm:grid-cols-2">' + fields.map((f) =>
+        '<div class="flex items-center gap-3 rounded-xl border border-themed p-4"><span class="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-50 text-brand-500 dark:bg-brand-500/15">' + icon(f.icon, { size: 18 }) + '</span><div><p class="text-xs text-muted">' + f.label + '</p><p class="text-sm font-medium text-heading">' + f.value + '</p></div></div>'
+      ).join('') + '</div>';
+    }
+
+    function notesTab() {
+      const t = UI.t, st = CRM.get();
+      const notes = st.notes.filter((n) => n.contactId === cid).sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
+      const list = notes.length
+        ? '<ul class="mt-5 space-y-3">' + notes.map((n) => '<li class="rounded-xl border border-themed p-4"><p class="text-sm text-body">' + n.body + '</p><p class="mt-2 text-xs text-muted">' + n.author + ' · ' + UI.fromNow(n.createdAt) + '</p></li>').join('') + '</ul>'
+        : '<p class="mt-6 text-center text-sm text-muted">' + t('notes.empty') + '</p>';
+      return '<div><div class="flex gap-2"><textarea data-note-input rows="2" placeholder="' + t('notes.placeholder') + '" class="focus-ring flex-1 rounded-lg border border-themed bg-transparent px-3 py-2 text-sm text-body"></textarea><button type="button" data-note-add class="self-end rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600">' + t('notes.add') + '</button></div>' + list + '</div>';
+    }
+
+    function dealsTab() {
+      const t = UI.t, st = CRM.get();
+      const deals = st.deals.filter((d) => d.contactId === cid);
+      if (!deals.length) return UI.emptyState({ icon: 'dollar', title: t('deals.empty') });
+      return '<ul class="space-y-3">' + deals.map((d) =>
+        '<li class="flex items-center justify-between rounded-xl border border-themed p-4"><div><p class="text-sm font-medium text-heading">' + d.title + '</p><p class="mt-1">' + UI.stagePill(d.stage, 'sm') + '</p></div><span class="text-sm font-semibold text-heading">' + UI.fmt(d.value) + '</span></li>'
+      ).join('') + '</ul>';
+    }
+
+    function activitiesTab() {
+      const t = UI.t, st = CRM.get();
+      const acts = st.activities.filter((a) => a.contactId === cid).sort((a, b) => +new Date(b.date) - +new Date(a.date));
+      return acts.length ? UI.activityTimeline(acts, { toggle: true }) : UI.emptyState({ icon: 'activity', title: t('activities.empty') });
+    }
+
+    function bindNoteForm() {
+      const t = UI.t;
+      const btn = document.querySelector('[data-note-add]');
+      if (!btn) return;
+      btn.onclick = function () {
+        const ta = document.querySelector('[data-note-input]');
+        if (!ta.value.trim()) return;
+        const user = Auth.getUser();
+        CRM.addNote({ body: ta.value.trim(), contactId: cid, dealId: null, author: (user && user.name) || 'Você' });
+        UI.notify(t('notes.added'), 'success');
+        // refresh notes panel
+        tabItems[2].content = notesTab();
+        const panel = document.querySelector('[data-tab-panel]');
+        if (panel) panel.innerHTML = tabItems[2].content;
+        bindNoteForm();
+      };
+    }
+
+    window.onToggleActivity = function (id) {
+      CRM.toggleActivity(id);
+      UI.notify(UI.t('activities.updated'), 'success');
+      tabItems[1].content = activitiesTab();
+      const panel = document.querySelector('[data-tab-panel]');
+      if (panel) panel.innerHTML = tabItems[1].content;
+    };
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, st = CRM.get();
+      const contact = st.contacts.find((c) => c.id === cid);
+
+      if (!contact) {
+        document.getElementById('page').innerHTML = UI.emptyState({
+          icon: 'users', title: t('contacts.notFound'),
+          action: '<a href="app-contatos.html" class="text-sm font-medium text-brand-600">' + t('common.back') + '</a>',
+        });
+        return;
+      }
+
+      tabItems = [
+        { label: t('contacts.tabs.overview'), icon: 'info', content: overviewTab(contact) },
+        { label: t('contacts.tabs.activities'), icon: 'activity', content: activitiesTab() },
+        { label: t('contacts.tabs.notes'), icon: 'file-text', content: notesTab() },
+        { label: t('contacts.tabs.deals'), icon: 'dollar', content: dealsTab() },
+      ];
+
+      const statusColor = contact.status === 'customer' ? 'success' : contact.status === 'inactive' ? 'gray' : 'brand';
+      const tagsHtml = contact.tags.length ? '<div class="mt-4 flex flex-wrap justify-center gap-1.5">' + contact.tags.map((tg) => UI.tagPill(tg)).join('') + '</div>' : '';
+
+      const aside =
+        '<aside class="surface-card h-fit rounded-2xl border p-6 text-center">' + UI.avatar({ src: contact.avatar, name: contact.name, size: 'xl' }) +
+        '<h2 class="mt-4 text-lg font-bold text-heading">' + contact.name + '</h2><p class="text-sm text-muted">' + contact.title + '</p>' +
+        '<div class="mt-3 flex justify-center">' + UI.badge(t('contacts.statuses.' + contact.status), statusColor) + '</div>' + tagsHtml +
+        '<div class="mt-5 flex justify-center gap-2"><a href="mailto:' + contact.email + '" class="flex h-10 flex-1 items-center justify-center gap-2 rounded-lg border border-themed text-sm font-medium text-body hover:bg-gray-50 dark:hover:bg-gray-800">' + icon('mail', { size: 16 }) + ' ' + t('contacts.email') + '</a><a href="tel:' + contact.phone + '" class="flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-brand-500 text-sm font-medium text-white hover:bg-brand-600">' + icon('phone', { size: 16 }) + ' ' + t('contacts.call') + '</a></div></aside>';
+
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({ title: contact.name, crumbs: [{ label: t('appNav.contacts'), href: 'app-contatos.html' }, { label: contact.name }] }) +
+        '<div class="grid gap-5 lg:grid-cols-[320px_1fr]">' + aside +
+        '<div class="surface-card rounded-2xl border p-6">' + UI.tabs(tabItems, 0) + '</div></div>';
+    };
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>CRM — Vendas &amp; Contatos</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/crm.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app" data-guard="true">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    let filters = { stage: '', owner: '' };
+    let selectedId = null;
+
+    function buildColumns() {
+      const t = UI.t, st = CRM.get();
+      return [
+        { key: 'title', header: t('deals.columns.title'), render: (d) => '<button type="button" data-open="' + d.id + '" class="text-left font-medium text-heading hover:text-brand-600">' + d.title + '</button>' },
+        { key: 'company', header: t('deals.columns.company'), sortable: false, render: (d) => Query.companyName(st.companies, d.companyId) },
+        { key: 'stage', header: t('deals.columns.stage'), render: (d) => UI.stagePill(d.stage, 'sm') },
+        { key: 'owner', header: t('deals.columns.owner') },
+        { key: 'value', header: t('deals.columns.value'), render: (d) => '<span class="font-semibold text-heading">' + UI.fmt(d.value) + '</span>' },
+        { key: 'probability', header: t('deals.columns.probability'), render: (d) => d.probability + '%' },
+      ];
+    }
+
+    function refreshTable() {
+      UI.dataTable({ id: 'deals-table', columns: buildColumns(), rows: Query.filterDeals(CRM.get().deals, filters), pageSize: 10, searchKeys: ['title'] });
+      UI.renderTable('deals-table');
+    }
+
+    function detailBody(deal) {
+      const t = UI.t, icon = UI.icon, st = CRM.get();
+      const fields = [
+        { label: t('deals.columns.value'), value: UI.fmt(deal.value) },
+        { label: t('deals.columns.probability'), value: deal.probability + '%' },
+        { label: t('deals.columns.contact'), value: Query.contactName(st.contacts, deal.contactId) },
+        { label: t('deals.columns.company'), value: Query.companyName(st.companies, deal.companyId) },
+        { label: t('deals.columns.owner'), value: deal.owner },
+        { label: t('deals.expectedClose'), value: UI.fmtDate(deal.expectedClose) },
+      ];
+      const grid = '<div class="grid grid-cols-2 gap-4 text-sm">' + fields.map((f) =>
+        '<div class="rounded-lg border border-themed p-3"><p class="text-xs text-muted">' + f.label + '</p><p class="mt-0.5 font-medium text-heading">' + f.value + '</p></div>'
+      ).join('') + '</div>';
+      const stageBtns = Data.STAGES.map((s) =>
+        '<button type="button" data-move-stage="' + s.id + '" class="rounded-lg border px-3 py-1.5 text-xs font-medium transition ' +
+        (deal.stage === s.id ? 'border-brand-400 bg-brand-50 text-brand-600 dark:bg-brand-500/15' : 'border-themed text-muted hover:border-brand-300') + '">' + t('stages.' + s.nameKey) + '</button>'
+      ).join('');
+      return (
+        '<div class="space-y-5">' + grid +
+        '<div><p class="mb-2 text-sm font-medium text-heading">' + t('deals.moveStage') + '</p><div class="flex flex-wrap gap-2" data-stage-buttons>' + stageBtns + '</div></div>' +
+        '<div class="flex items-center gap-2 rounded-lg bg-gray-50 p-3 text-xs text-muted dark:bg-gray-900/40">' + icon('info', { size: 14 }) + ' ' + t('deals.detailHint') + '</div></div>'
+      );
+    }
+
+    function openDeal(id) {
+      selectedId = id;
+      const deal = CRM.get().deals.find((d) => d.id === id);
+      const modal = document.getElementById('deal-modal');
+      modal.querySelector('h2').textContent = deal.title;
+      modal.querySelector('[data-modal-body]').innerHTML = detailBody(deal);
+      UI.openModal('deal-modal');
+    }
+
+    window.renderPage = function () {
+      const t = UI.t, st = CRM.get();
+      const sel = 'h-10 rounded-lg border border-themed bg-card-bg px-3 text-sm text-body focus-ring surface-card';
+      const stageOpts = '<option value="">' + t('deals.filters.allStages') + '</option>' + Data.STAGES.map((s) => '<option value="' + s.id + '"' + (filters.stage === s.id ? ' selected' : '') + '>' + t('stages.' + s.nameKey) + '</option>').join('');
+      const ownerOpts = '<option value="">' + t('deals.filters.allOwners') + '</option>' + Data.OWNERS.map((o) => '<option value="' + o + '"' + (filters.owner === o ? ' selected' : '') + '>' + o + '</option>').join('');
+
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({ title: t('deals.title'), subtitle: t('deals.subtitle') }) +
+        '<div class="mb-4 flex flex-wrap gap-3"><select data-filter="stage" class="' + sel + '">' + stageOpts + '</select><select data-filter="owner" class="' + sel + '">' + ownerOpts + '</select></div>' +
+        UI.dataTable({ id: 'deals-table', columns: buildColumns(), rows: Query.filterDeals(st.deals, filters), pageSize: 10, searchKeys: ['title'] }) +
+        UI.modal('deal-modal', { title: '', body: '', size: 'md' });
+
+      UI.renderTable('deals-table');
+    };
+
+    document.addEventListener('change', function (e) {
+      const f = e.target.closest('[data-filter]');
+      if (f) { filters[f.getAttribute('data-filter')] = f.value; refreshTable(); }
+    });
+
+    document.addEventListener('click', function (e) {
+      const t = UI.t;
+      const op = e.target.closest('[data-open]');
+      if (op) { openDeal(Number(op.getAttribute('data-open'))); return; }
+      const mv = e.target.closest('[data-move-stage]');
+      if (mv && selectedId != null) {
+        const stage = mv.getAttribute('data-move-stage');
+        CRM.moveDealStage(selectedId, stage);
+        UI.notify(t('deals.stageChanged', { stage: t('stages.' + Data.getStage(stage).nameKey) }), 'success');
+        const deal = CRM.get().deals.find((d) => d.id === selectedId);
+        document.querySelector('#deal-modal [data-modal-body]').innerHTML = detailBody(deal);
+        refreshTable();
+      }
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

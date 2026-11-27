@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>CRM — Vendas &amp; Contatos</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/crm.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app" data-guard="true">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const field = 'h-11 w-full rounded-lg border border-themed bg-transparent px-3 text-sm text-body outline-none focus:border-brand-300 focus-ring';
+
+    function dealModalBody() {
+      const t = UI.t, st = CRM.get();
+      const stages = Data.PIPELINE_STAGES.map((s) => '<option value="' + s.id + '">' + t('stages.' + s.nameKey) + '</option>').join('');
+      const contacts = '<option value="">—</option>' + st.contacts.map((c) => '<option value="' + c.id + '">' + c.name + '</option>').join('');
+      const companies = '<option value="">—</option>' + st.companies.map((c) => '<option value="' + c.id + '">' + c.name + '</option>').join('');
+      const owners = Data.OWNERS.map((o) => '<option value="' + o + '">' + o + '</option>').join('');
+      const lbl = (txt) => '<label class="mb-1.5 block text-sm font-medium text-heading">' + txt + '</label>';
+      return (
+        '<form data-deal-form class="space-y-4">' +
+        '<div>' + lbl(t('deals.columns.title')) + '<input name="title" class="' + field + '" placeholder="' + t('deals.titlePlaceholder') + '"/><p data-err class="mt-1 hidden text-xs text-error-600"></p></div>' +
+        '<div class="grid grid-cols-2 gap-4"><div>' + lbl(t('deals.columns.value')) + '<input name="value" type="number" min="0" value="0" class="' + field + '"/></div><div>' + lbl(t('deals.columns.stage')) + '<select name="stage" class="' + field + '">' + stages + '</select></div></div>' +
+        '<div class="grid grid-cols-2 gap-4"><div>' + lbl(t('deals.columns.contact')) + '<select name="contactId" class="' + field + '">' + contacts + '</select></div><div>' + lbl(t('deals.columns.company')) + '<select name="companyId" class="' + field + '">' + companies + '</select></div></div>' +
+        '<div>' + lbl(t('deals.columns.owner')) + '<select name="owner" class="' + field + '">' + owners + '</select></div>' +
+        '<div class="flex justify-end gap-2 pt-2"><button type="button" data-modal-close class="rounded-lg border border-themed px-4 py-2 text-sm font-medium text-body hover:bg-gray-50 dark:hover:bg-gray-800">' + t('common.cancel') + '</button><button type="submit" class="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600">' + t('deals.create') + '</button></div>' +
+        '</form>'
+      );
+    }
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, st = CRM.get();
+      const action = '<button type="button" data-action="new-deal" class="flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' + icon('plus', { size: 16 }) + ' ' + t('deals.new') + '</button>';
+
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({ title: t('pipeline.title'), subtitle: t('pipeline.subtitle'), action: action }) +
+        UI.pipelineBoard(st.deals) +
+        UI.modal('deal-modal', { title: t('deals.newModalTitle'), body: dealModalBody(), size: 'md' });
+
+      const modal = document.getElementById('deal-modal');
+      const form = modal.querySelector('[data-deal-form]');
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        const err = form.querySelector('[data-err]');
+        if (!form.title.value.trim()) { err.textContent = t('deals.errors.title'); err.classList.remove('hidden'); return; }
+        CRM.addDeal({
+          title: form.title.value.trim(),
+          value: Number(form.value.value) || 0,
+          stage: form.stage.value,
+          probability: Data.getStage(form.stage.value).probability,
+          contactId: form.contactId.value ? Number(form.contactId.value) : null,
+          companyId: form.companyId.value ? Number(form.companyId.value) : null,
+          owner: form.owner.value,
+          expectedClose: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
+        });
+        UI.notify(t('deals.created'), 'success');
+        UI.closeModal('deal-modal');
+        window.renderPage();
+      });
+    };
+
+    document.addEventListener('click', function (e) {
+      if (e.target.closest('[data-action="new-deal"]')) UI.openModal('deal-modal');
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

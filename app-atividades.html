@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>CRM — Vendas &amp; Contatos</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/crm.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app" data-guard="true">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const field = 'h-11 w-full rounded-lg border border-themed bg-transparent px-3 text-sm text-body outline-none focus:border-brand-300 focus-ring';
+    const TYPES = ['call', 'email', 'meeting', 'task'];
+    let typeFilter = '';
+
+    window.onToggleActivity = function (id) {
+      CRM.toggleActivity(id);
+      UI.notify(UI.t('activities.updated'), 'success');
+      window.renderPage();
+    };
+
+    function section(titleKey, items) {
+      const t = UI.t;
+      const body = items.length ? UI.activityTimeline(items, { toggle: true }) : '<p class="py-4 text-center text-sm text-muted">' + t('activities.empty') + '</p>';
+      return '<div class="surface-card rounded-2xl border p-5"><div class="mb-4 flex items-center gap-2"><h3 class="text-base font-semibold text-heading">' + t(titleKey) + '</h3><span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-muted dark:bg-gray-800">' + items.length + '</span></div>' + body + '</div>';
+    }
+
+    function modalBody() {
+      const t = UI.t, st = CRM.get();
+      const types = TYPES.map((tp) => '<option value="' + tp + '"' + (tp === 'task' ? ' selected' : '') + '>' + t('activities.types.' + tp) + '</option>').join('');
+      const contacts = '<option value="">—</option>' + st.contacts.map((c) => '<option value="' + c.id + '">' + c.name + '</option>').join('');
+      const owners = Data.OWNERS.map((o) => '<option value="' + o + '">' + o + '</option>').join('');
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const lbl = (txt) => '<label class="mb-1.5 block text-sm font-medium text-heading">' + txt + '</label>';
+      return (
+        '<form data-activity-form class="space-y-4">' +
+        '<div>' + lbl(t('activities.columns.title')) + '<input name="title" class="' + field + '" placeholder="' + t('activities.titlePlaceholder') + '"/><p data-err class="mt-1 hidden text-xs text-error-600"></p></div>' +
+        '<div class="grid grid-cols-2 gap-4"><div>' + lbl(t('activities.columns.type')) + '<select name="type" class="' + field + '">' + types + '</select></div><div>' + lbl(t('activities.columns.date')) + '<input name="date" type="date" value="' + todayStr + '" class="' + field + '"/></div></div>' +
+        '<div class="grid grid-cols-2 gap-4"><div>' + lbl(t('activities.columns.contact')) + '<select name="contactId" class="' + field + '">' + contacts + '</select></div><div>' + lbl(t('activities.columns.owner')) + '<select name="owner" class="' + field + '">' + owners + '</select></div></div>' +
+        '<div class="flex justify-end gap-2 pt-2"><button type="button" data-modal-close class="rounded-lg border border-themed px-4 py-2 text-sm font-medium text-body hover:bg-gray-50 dark:hover:bg-gray-800">' + t('common.cancel') + '</button><button type="submit" class="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600">' + t('activities.create') + '</button></div>' +
+        '</form>'
+      );
+    }
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, st = CRM.get();
+      const all = typeFilter ? st.activities.filter((a) => a.type === typeFilter) : st.activities;
+      const open = all.filter((a) => a.status === 'open');
+      const today = open.filter((a) => Query.isToday(a.date)).sort((a, b) => +new Date(a.date) - +new Date(b.date));
+      const upcoming = open.filter((a) => !Query.isToday(a.date) && +new Date(a.date) > Date.now()).sort((a, b) => +new Date(a.date) - +new Date(b.date));
+      const done = all.filter((a) => a.status === 'done').sort((a, b) => +new Date(b.date) - +new Date(a.date));
+
+      const sel = 'h-10 rounded-lg border border-themed bg-card-bg px-3 text-sm text-body focus-ring surface-card';
+      const typeOpts = '<option value="">' + t('activities.filters.allTypes') + '</option>' + TYPES.map((tp) => '<option value="' + tp + '"' + (typeFilter === tp ? ' selected' : '') + '>' + t('activities.types.' + tp) + '</option>').join('');
+      const action = '<button type="button" data-action="new-activity" class="flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' + icon('plus', { size: 16 }) + ' ' + t('activities.new') + '</button>';
+
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({ title: t('activities.title'), subtitle: t('activities.subtitle'), action: action }) +
+        '<div class="mb-4 flex flex-wrap gap-3"><select data-filter="type" class="' + sel + '">' + typeOpts + '</select></div>' +
+        '<div class="grid gap-5 lg:grid-cols-3">' + section('activities.sections.today', today) + section('activities.sections.upcoming', upcoming) + section('activities.sections.done', done) + '</div>' +
+        UI.modal('activity-modal', { title: t('activities.newTitle'), body: modalBody(), size: 'md' });
+
+      const form = document.querySelector('[data-activity-form]');
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        const err = form.querySelector('[data-err]');
+        if (!form.title.value.trim()) { err.textContent = t('activities.errors.title'); err.classList.remove('hidden'); return; }
+        CRM.addActivity({
+          title: form.title.value.trim(), type: form.type.value, status: 'open',
+          date: new Date(form.date.value).toISOString(),
+          contactId: form.contactId.value ? Number(form.contactId.value) : null, dealId: null, owner: form.owner.value,
+        });
+        UI.notify(t('activities.created'), 'success');
+        UI.closeModal('activity-modal');
+        window.renderPage();
+      });
+    };
+
+    document.addEventListener('change', function (e) {
+      const f = e.target.closest('[data-filter="type"]');
+      if (f) { typeFilter = f.value; window.renderPage(); }
+    });
+
+    document.addEventListener('click', function (e) {
+      if (e.target.closest('[data-action="new-activity"]')) UI.openModal('activity-modal');
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

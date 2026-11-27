@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>CRM — Vendas &amp; Contatos</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/crm.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app" data-guard="true">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const field = 'h-11 w-full rounded-lg border border-themed bg-transparent px-3 text-sm text-body outline-none focus:border-brand-300 focus-ring';
+    const STATUS_COLOR = { lead: 'warning', active: 'brand', customer: 'success', inactive: 'gray' };
+    let filters = { status: '', owner: '', tag: '' };
+    let editingId = null;
+
+    function buildColumns() {
+      const t = UI.t, icon = UI.icon, st = CRM.get();
+      return [
+        {
+          key: 'name', header: t('contacts.columns.name'),
+          render: (c) => '<a href="app-contato.html?id=' + c.id + '" class="flex items-center gap-3">' + UI.avatar({ src: c.avatar, name: c.name, size: 'sm' }) + '<div><p class="font-medium text-heading hover:text-brand-600">' + c.name + '</p><p class="text-xs text-muted">' + c.email + '</p></div></a>',
+        },
+        { key: 'title', header: t('contacts.columns.title'), render: (c) => '<span class="text-muted">' + c.title + '</span>' },
+        { key: 'companyId', header: t('contacts.columns.company'), sortable: false, render: (c) => Query.companyName(st.companies, c.companyId) },
+        { key: 'tags', header: t('contacts.columns.tags'), sortable: false, render: (c) => '<div class="flex flex-wrap gap-1">' + c.tags.slice(0, 2).map((tg) => UI.tagPill(tg)).join('') + '</div>' },
+        { key: 'status', header: t('contacts.columns.status'), render: (c) => UI.badge(t('contacts.statuses.' + c.status), STATUS_COLOR[c.status]) },
+        {
+          key: 'actions', header: '', sortable: false,
+          render: (c) => '<div class="flex justify-end gap-1"><button type="button" data-edit="' + c.id + '" class="rounded-md p-1.5 text-muted hover:bg-gray-100 hover:text-brand-600 dark:hover:bg-gray-800" aria-label="' + t('common.edit') + '">' + icon('edit', { size: 16 }) + '</button><button type="button" data-remove="' + c.id + '" class="rounded-md p-1.5 text-muted hover:bg-error-50 hover:text-error-600 dark:hover:bg-error-500/10" aria-label="' + t('common.delete') + '">' + icon('trash', { size: 16 }) + '</button></div>',
+        },
+      ];
+    }
+
+    function contactModalBody() {
+      const t = UI.t, st = CRM.get();
+      const c = editingId != null ? st.contacts.find((x) => x.id === editingId) : null;
+      const companies = '<option value="">—</option>' + st.companies.map((co) => '<option value="' + co.id + '"' + (c && c.companyId === co.id ? ' selected' : '') + '>' + co.name + '</option>').join('');
+      const owners = Data.OWNERS.map((o) => '<option value="' + o + '"' + (c && c.owner === o ? ' selected' : '') + '>' + o + '</option>').join('');
+      const statuses = ['lead', 'active', 'customer', 'inactive'].map((s) => '<option value="' + s + '"' + (c && c.status === s ? ' selected' : '') + '>' + t('contacts.statuses.' + s) + '</option>').join('');
+      const lbl = (txt) => '<label class="mb-1.5 block text-sm font-medium text-heading">' + txt + '</label>';
+      const v = (x) => (c && c[x] != null ? String(c[x]) : '');
+      return (
+        '<form data-contact-form class="space-y-4">' +
+        '<div class="grid gap-4 sm:grid-cols-2"><div>' + lbl(t('contacts.columns.name')) + '<input name="name" value="' + v('name') + '" class="' + field + '" placeholder="Maria Silva"/><p data-err="name" class="mt-1 hidden text-xs text-error-600"></p></div>' +
+        '<div>' + lbl(t('contacts.columns.email')) + '<input name="email" type="email" value="' + v('email') + '" class="' + field + '" placeholder="maria@empresa.com"/><p data-err="email" class="mt-1 hidden text-xs text-error-600"></p></div></div>' +
+        '<div class="grid gap-4 sm:grid-cols-2"><div>' + lbl(t('contacts.columns.phone')) + '<input name="phone" value="' + v('phone') + '" class="' + field + '" placeholder="+55 11 90000-0000"/></div><div>' + lbl(t('contacts.columns.title')) + '<input name="title" value="' + v('title') + '" class="' + field + '" placeholder="' + t('contacts.columns.title') + '"/></div></div>' +
+        '<div class="grid gap-4 sm:grid-cols-2"><div>' + lbl(t('contacts.columns.company')) + '<select name="companyId" class="' + field + '">' + companies + '</select></div><div>' + lbl(t('contacts.columns.owner')) + '<select name="owner" class="' + field + '">' + owners + '</select></div></div>' +
+        '<div class="grid gap-4 sm:grid-cols-2"><div>' + lbl(t('contacts.columns.status')) + '<select name="status" class="' + field + '">' + statuses + '</select></div><div>' + lbl(t('contacts.tagsLabel')) + '<input name="tags" value="' + (c ? c.tags.join(', ') : '') + '" class="' + field + '" placeholder="vip, hot"/><p class="mt-1 text-xs text-muted">' + t('contacts.tagsHint') + '</p></div></div>' +
+        '<div class="flex justify-end gap-2 pt-2"><button type="button" data-modal-close class="rounded-lg border border-themed px-4 py-2 text-sm font-medium text-body hover:bg-gray-50 dark:hover:bg-gray-800">' + t('common.cancel') + '</button><button type="submit" class="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600">' + t('common.save') + '</button></div>' +
+        '</form>'
+      );
+    }
+
+    function refreshTable() {
+      const st = CRM.get();
+      UI.dataTable({ id: 'contacts-table', columns: buildColumns(), rows: Query.filterContacts(st.contacts, filters), pageSize: 8, searchKeys: ['name', 'email', 'title'] });
+      UI.renderTable('contacts-table');
+    }
+
+    function mountModal() {
+      const modal = document.getElementById('contact-modal');
+      const t = UI.t;
+      modal.querySelector('h2').textContent = editingId != null ? t('contacts.editTitle') : t('contacts.newTitle');
+      modal.querySelector('[data-modal-body]').innerHTML = contactModalBody();
+      const form = modal.querySelector('[data-contact-form]');
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        const errs = {};
+        if (!form.name.value.trim()) errs.name = t('contacts.errors.name');
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email.value)) errs.email = t('contacts.errors.email');
+        ['name', 'email'].forEach((k) => {
+          const el = form.querySelector('[data-err="' + k + '"]');
+          if (errs[k]) { el.textContent = errs[k]; el.classList.remove('hidden'); } else el.classList.add('hidden');
+        });
+        if (Object.keys(errs).length) return;
+        const payload = {
+          name: form.name.value.trim(), email: form.email.value.trim(), phone: form.phone.value.trim(),
+          title: form.title.value.trim(), companyId: form.companyId.value ? Number(form.companyId.value) : null,
+          owner: form.owner.value, status: form.status.value,
+          tags: form.tags.value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
+        };
+        if (editingId != null) { CRM.updateContact(editingId, payload); UI.notify(t('contacts.updated'), 'success'); }
+        else { CRM.addContact(payload); UI.notify(t('contacts.created'), 'success'); }
+        UI.closeModal('contact-modal');
+        refreshTable();
+      });
+    }
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, st = CRM.get();
+      const allTags = Array.from(new Set(st.contacts.flatMap((c) => c.tags))).sort();
+      const sel = 'h-10 rounded-lg border border-themed bg-card-bg px-3 text-sm text-body focus-ring surface-card';
+      const statusOpts = '<option value="">' + t('contacts.filters.allStatuses') + '</option>' + ['lead', 'active', 'customer', 'inactive'].map((s) => '<option value="' + s + '"' + (filters.status === s ? ' selected' : '') + '>' + t('contacts.statuses.' + s) + '</option>').join('');
+      const ownerOpts = '<option value="">' + t('contacts.filters.allOwners') + '</option>' + Data.OWNERS.map((o) => '<option value="' + o + '"' + (filters.owner === o ? ' selected' : '') + '>' + o + '</option>').join('');
+      const tagOpts = '<option value="">' + t('contacts.filters.allTags') + '</option>' + allTags.map((tg) => '<option value="' + tg + '"' + (filters.tag === tg ? ' selected' : '') + '>' + t('tags.' + tg, tg) + '</option>').join('');
+      const action = '<button type="button" data-action="new-contact" class="flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' + icon('plus', { size: 16 }) + ' ' + t('contacts.new') + '</button>';
+
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({ title: t('contacts.title'), subtitle: t('contacts.subtitle'), action: action }) +
+        '<div class="mb-4 flex flex-wrap gap-3"><select data-filter="status" class="' + sel + '">' + statusOpts + '</select><select data-filter="owner" class="' + sel + '">' + ownerOpts + '</select><select data-filter="tag" class="' + sel + '">' + tagOpts + '</select></div>' +
+        UI.dataTable({ id: 'contacts-table', columns: buildColumns(), rows: Query.filterContacts(st.contacts, filters), pageSize: 8, searchKeys: ['name', 'email', 'title'] }) +
+        UI.modal('contact-modal', { title: t('contacts.newTitle'), body: '', size: 'lg' });
+
+      UI.renderTable('contacts-table');
+      mountModal();
+    };
+
+    document.addEventListener('change', function (e) {
+      const f = e.target.closest('[data-filter]');
+      if (f) {
+        filters[f.getAttribute('data-filter')] = f.value;
+        refreshTable();
+      }
+    });
+
+    document.addEventListener('click', function (e) {
+      const t = UI.t;
+      if (e.target.closest('[data-action="new-contact"]')) { editingId = null; mountModal(); UI.openModal('contact-modal'); return; }
+      const ed = e.target.closest('[data-edit]');
+      if (ed) { editingId = Number(ed.getAttribute('data-edit')); mountModal(); UI.openModal('contact-modal'); return; }
+      const rm = e.target.closest('[data-remove]');
+      if (rm) {
+        CRM.removeContact(Number(rm.getAttribute('data-remove')));
+        UI.notify(t('contacts.removed'), 'success');
+        refreshTable();
+      }
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

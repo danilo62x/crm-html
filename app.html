@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>CRM — Vendas &amp; Contatos</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="https://cdn.jsdelivr.net/npm/apexcharts@3.49.1/dist/apexcharts.min.js"></script>
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/crm.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app" data-guard="true">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    let charts = [];
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon;
+      const st = CRM.get();
+      const user = Auth.getUser();
+      const m = Query.computeMetrics(st.deals);
+      const funnel = Query.funnelByStage(st.deals);
+      const recentDeals = [...st.deals].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)).slice(0, 5);
+      const todayTasks = st.activities.filter((a) => Query.isToday(a.date) && a.status === 'open').slice(0, 5);
+
+      const kpis =
+        UI.kpiCard({ title: t('dashboard.kpis.pipeline'), value: UI.fmt(m.pipelineValue), icon: 'dollar', accent: 'brand', trend: 'up', trendValue: '12%' }) +
+        UI.kpiCard({ title: t('dashboard.kpis.openDeals'), value: m.openDeals, icon: 'layers', accent: 'info', trend: 'up', trendValue: '5%' }) +
+        UI.kpiCard({ title: t('dashboard.kpis.conversion'), value: m.conversionRate + '%', icon: 'trending-up', accent: 'success', trend: 'up', trendValue: '3%' }) +
+        UI.kpiCard({ title: t('dashboard.kpis.tasks'), value: Query.pendingTasks(st.activities), icon: 'check-circle', accent: 'warning' });
+
+      const ranking = Data.SALES_RANKING.map((rep, i) =>
+        '<li class="flex items-center gap-3"><span class="text-sm font-bold text-muted">' + (i + 1) + '</span>' + UI.avatar({ src: rep.avatar, name: rep.name, size: 'sm' }) + '<div class="flex-1"><p class="text-sm font-medium text-heading">' + rep.name + '</p><p class="text-xs text-muted">' + t('dashboard.dealsWon', { count: rep.deals }) + '</p></div><span class="text-sm font-semibold text-brand-600 dark:text-brand-400">' + UI.fmtCompact(rep.revenue) + '</span></li>'
+      ).join('');
+
+      const dealRows = recentDeals.map((d) =>
+        '<tr class="border-b border-themed last:border-0"><td class="py-3 pr-4 font-medium text-heading">' + d.title + '</td><td class="py-3 pr-4">' + UI.stagePill(d.stage, 'sm') + '</td><td class="py-3 pr-4 text-muted">' + Query.contactName(st.contacts, d.contactId) + '</td><td class="py-3 text-right font-semibold text-heading">' + UI.fmt(d.value) + '</td></tr>'
+      ).join('');
+
+      const taskIcon = (type) => type === 'call' ? 'phone' : type === 'email' ? 'mail' : type === 'meeting' ? 'users' : 'check-circle';
+      const tasksList = todayTasks.length
+        ? '<ul class="mt-4 divide-themed">' + todayTasks.map((a) =>
+            '<li class="flex items-center gap-3 py-3"><span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-500 dark:bg-brand-500/15">' + icon(taskIcon(a.type), { size: 15 }) + '</span><p class="flex-1 text-sm text-body">' + a.title + '</p><span class="text-xs text-muted">' + UI.fromNow(a.date) + '</span></li>'
+          ).join('') + '</ul>'
+        : '<p class="mt-6 text-center text-sm text-muted">' + t('dashboard.noTasks') + '</p>';
+
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({ title: t('dashboard.title'), subtitle: t('dashboard.welcome', { name: (user && user.name) || '' }) }) +
+        '<div class="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">' + kpis + '</div>' +
+        '<div class="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-3">' +
+        '<div class="surface-card rounded-2xl border p-5 xl:col-span-2"><h3 class="text-base font-semibold text-heading">' + t('dashboard.revenueTitle') + '</h3><div class="mt-4" id="chart-revenue"></div></div>' +
+        '<div class="surface-card rounded-2xl border p-5"><h3 class="text-base font-semibold text-heading">' + t('dashboard.funnelTitle') + '</h3><div class="mt-4" id="chart-funnel"></div></div>' +
+        '</div>' +
+        '<div class="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-3">' +
+        '<div class="surface-card rounded-2xl border p-5 xl:col-span-2"><h3 class="text-base font-semibold text-heading">' + t('dashboard.activityTitle') + '</h3><div class="mt-4" id="chart-activity"></div></div>' +
+        '<div class="surface-card rounded-2xl border p-5"><h3 class="text-base font-semibold text-heading">' + t('dashboard.rankingTitle') + '</h3><ul class="mt-4 space-y-4">' + ranking + '</ul></div>' +
+        '</div>' +
+        '<div class="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-3">' +
+        '<div class="surface-card rounded-2xl border p-5 xl:col-span-2"><div class="flex items-center justify-between"><h3 class="text-base font-semibold text-heading">' + t('dashboard.recentDeals') + '</h3><a href="app-negocios.html" class="text-sm font-medium text-brand-600 hover:text-brand-700">' + t('common.viewAll') + '</a></div><div class="mt-4 overflow-x-auto"><table class="w-full text-left text-sm"><thead><tr class="border-b border-themed text-muted"><th class="pb-2 pr-4 font-medium">' + t('deals.columns.title') + '</th><th class="pb-2 pr-4 font-medium">' + t('deals.columns.stage') + '</th><th class="pb-2 pr-4 font-medium">' + t('deals.columns.contact') + '</th><th class="pb-2 text-right font-medium">' + t('deals.columns.value') + '</th></tr></thead><tbody>' + dealRows + '</tbody></table></div></div>' +
+        '<div class="surface-card rounded-2xl border p-5"><div class="flex items-center justify-between"><h3 class="text-base font-semibold text-heading">' + t('dashboard.todayTasks') + '</h3><a href="app-atividades.html" class="text-sm font-medium text-brand-600 hover:text-brand-700">' + t('common.viewAll') + '</a></div>' + tasksList + '</div>' +
+        '</div>';
+
+      renderCharts();
+    };
+
+    function renderCharts() {
+      if (typeof ApexCharts === 'undefined') return;
+      charts.forEach((c) => c.destroy());
+      charts = [];
+      const t = UI.t;
+      const dark = UIState.get().darkMode;
+      const baseText = dark ? '#98a2b3' : '#667085';
+      const grid = dark ? '#1f2937' : '#e4e7ec';
+      const common = {
+        chart: { fontFamily: 'Outfit, sans-serif', toolbar: { show: false }, foreColor: baseText },
+        grid: { borderColor: grid, strokeDashArray: 3 },
+        dataLabels: { enabled: false },
+        tooltip: { theme: dark ? 'dark' : 'light' },
+      };
+      const funnel = Query.funnelByStage(CRM.get().deals);
+      const R = Data.REVENUE_SERIES, A = Data.ACTIVITY_SERIES;
+
+      const revEl = document.getElementById('chart-revenue');
+      if (revEl) {
+        const c = new ApexCharts(revEl, Object.assign({}, common, {
+          chart: Object.assign({}, common.chart, { type: 'area', height: 300 }),
+          series: [
+            { name: t('dashboard.revenueLegend.closed'), data: R.closed },
+            { name: t('dashboard.revenueLegend.forecast'), data: R.forecast },
+          ],
+          xaxis: { categories: R.categories },
+          yaxis: { labels: { formatter: (v) => UI.fmtCompact(v) } },
+          stroke: { curve: 'smooth', width: 2 },
+          fill: { type: 'gradient', gradient: { opacityFrom: 0.4, opacityTo: 0.05 } },
+          legend: { show: true, position: 'top' },
+          colors: ['#12b76a', '#465fff'],
+        }));
+        c.render();
+        charts.push(c);
+      }
+
+      const funnelEl = document.getElementById('chart-funnel');
+      if (funnelEl) {
+        const c = new ApexCharts(funnelEl, Object.assign({}, common, {
+          chart: Object.assign({}, common.chart, { type: 'bar', height: 300 }),
+          series: [{ name: t('appNav.deals'), data: funnel.map((f) => f.count) }],
+          xaxis: { categories: funnel.map((f) => t('stages.' + f.stage.nameKey)) },
+          plotOptions: { bar: { horizontal: true, borderRadius: 4, distributed: true, barHeight: '60%' } },
+          colors: funnel.map((f) => f.stage.color),
+          legend: { show: false },
+          dataLabels: { enabled: true },
+        }));
+        c.render();
+        charts.push(c);
+      }
+
+      const actEl = document.getElementById('chart-activity');
+      if (actEl) {
+        const c = new ApexCharts(actEl, Object.assign({}, common, {
+          chart: Object.assign({}, common.chart, { type: 'bar', stacked: true, height: 280 }),
+          series: [
+            { name: t('activities.types.call'), data: A.calls },
+            { name: t('activities.types.email'), data: A.emails },
+            { name: t('activities.types.meeting'), data: A.meetings },
+          ],
+          xaxis: { categories: A.categories },
+          plotOptions: { bar: { columnWidth: '45%', borderRadius: 3 } },
+          legend: { show: true, position: 'top' },
+          colors: ['#465fff', '#0ba5ec', '#f79009'],
+        }));
+        c.render();
+        charts.push(c);
+      }
+    }
+
+    // Re-render charts when theme toggles (layout.js calls onThemeChange).
+    window.onThemeChange = renderCharts;
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

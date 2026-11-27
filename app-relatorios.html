@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>CRM — Vendas &amp; Contatos</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="https://cdn.jsdelivr.net/npm/apexcharts@3.49.1/dist/apexcharts.min.js"></script>
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/crm.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app" data-guard="true">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    let charts = [];
+    let period = '6m';
+    let owner = '';
+
+    window.renderPage = function () {
+      const t = UI.t;
+      const sel = 'h-10 rounded-lg border border-themed bg-card-bg px-3 text-sm text-body focus-ring surface-card';
+      const periodOpts = ['3m', '6m'].map((p) => '<option value="' + p + '"' + (period === p ? ' selected' : '') + '>' + t('reports.periods.' + p) + '</option>').join('');
+      const ownerOpts = '<option value="">' + t('reports.allReps') + '</option>' + Data.OWNERS.map((o) => '<option value="' + o + '"' + (owner === o ? ' selected' : '') + '>' + o + '</option>').join('');
+
+      const repRows = Data.SALES_RANKING.map((r) =>
+        '<tr class="border-b border-themed last:border-0"><td class="py-3 pr-4 font-medium text-heading">' + r.name + '</td><td class="py-3 pr-4 text-muted">' + r.deals + '</td><td class="py-3 text-right font-semibold text-heading">' + UI.fmt(r.revenue) + '</td></tr>'
+      ).join('');
+
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({ title: t('reports.title'), subtitle: t('reports.subtitle') }) +
+        '<div class="mb-5 flex flex-wrap gap-3"><select data-filter="period" class="' + sel + '">' + periodOpts + '</select><select data-filter="owner" class="' + sel + '">' + ownerOpts + '</select></div>' +
+        '<div class="grid gap-5 xl:grid-cols-2">' +
+        '<div class="surface-card rounded-2xl border p-5"><h3 class="text-base font-semibold text-heading">' + t('reports.conversionTitle') + '</h3><div class="mt-4" id="chart-conversion"></div></div>' +
+        '<div class="surface-card rounded-2xl border p-5"><h3 class="text-base font-semibold text-heading">' + t('reports.revenueTitle') + '</h3><div class="mt-4" id="chart-revenue"></div></div>' +
+        '<div class="surface-card rounded-2xl border p-5 xl:col-span-2"><h3 class="text-base font-semibold text-heading">' + t('reports.repTitle') + '</h3><div class="mt-4" id="chart-rep"></div>' +
+        '<div class="mt-4 overflow-x-auto"><table class="w-full text-left text-sm"><thead><tr class="border-b border-themed text-muted"><th class="pb-2 pr-4 font-medium">' + t('reports.repColumns.name') + '</th><th class="pb-2 pr-4 font-medium">' + t('reports.repColumns.deals') + '</th><th class="pb-2 text-right font-medium">' + t('reports.repColumns.revenue') + '</th></tr></thead><tbody>' + repRows + '</tbody></table></div></div>' +
+        '</div>';
+
+      renderCharts();
+    };
+
+    function renderCharts() {
+      if (typeof ApexCharts === 'undefined') return;
+      charts.forEach((c) => c.destroy());
+      charts = [];
+      const t = UI.t;
+      const dark = UIState.get().darkMode;
+      const baseText = dark ? '#98a2b3' : '#667085';
+      const grid = dark ? '#1f2937' : '#e4e7ec';
+      const common = {
+        chart: { fontFamily: 'Outfit, sans-serif', toolbar: { show: false }, foreColor: baseText },
+        grid: { borderColor: grid, strokeDashArray: 3 },
+        tooltip: { theme: dark ? 'dark' : 'light' },
+      };
+      const scoped = owner ? CRM.get().deals.filter((d) => d.owner === owner) : CRM.get().deals;
+      const funnel = Query.funnelByStage(scoped);
+      const months = period === '3m' ? 3 : 6;
+      const R = Data.REVENUE_SERIES;
+
+      const convEl = document.getElementById('chart-conversion');
+      if (convEl) {
+        const c = new ApexCharts(convEl, Object.assign({}, common, {
+          chart: Object.assign({}, common.chart, { type: 'bar', height: 300 }),
+          series: [{ name: t('appNav.deals'), data: funnel.map((f) => f.count) }],
+          xaxis: { categories: funnel.map((f) => t('stages.' + f.stage.nameKey)) },
+          plotOptions: { bar: { horizontal: true, borderRadius: 4, distributed: true, barHeight: '55%' } },
+          colors: funnel.map((f) => f.stage.color),
+          legend: { show: false },
+          dataLabels: { enabled: true, formatter: (v) => '' + v },
+        }));
+        c.render();
+        charts.push(c);
+      }
+
+      const revEl = document.getElementById('chart-revenue');
+      if (revEl) {
+        const c = new ApexCharts(revEl, Object.assign({}, common, {
+          chart: Object.assign({}, common.chart, { type: 'bar', height: 300 }),
+          series: [{ name: t('reports.revenueTitle'), data: R.closed.slice(-months) }],
+          xaxis: { categories: R.categories.slice(-months) },
+          yaxis: { labels: { formatter: (v) => UI.fmtCompact(v) } },
+          plotOptions: { bar: { columnWidth: '45%', borderRadius: 4 } },
+          dataLabels: { enabled: false },
+          colors: ['#465fff'],
+        }));
+        c.render();
+        charts.push(c);
+      }
+
+      const repEl = document.getElementById('chart-rep');
+      if (repEl) {
+        const c = new ApexCharts(repEl, Object.assign({}, common, {
+          chart: Object.assign({}, common.chart, { type: 'bar', height: 300 }),
+          series: [{ name: t('reports.repTitle'), data: Data.SALES_RANKING.map((r) => r.revenue) }],
+          xaxis: { categories: Data.SALES_RANKING.map((r) => r.name.split(' ')[0]) },
+          yaxis: { labels: { formatter: (v) => UI.fmtCompact(v) } },
+          plotOptions: { bar: { columnWidth: '45%', borderRadius: 4, distributed: true } },
+          dataLabels: { enabled: false },
+          colors: ['#465fff', '#12b76a', '#f79009', '#0ba5ec'],
+          legend: { show: false },
+        }));
+        c.render();
+        charts.push(c);
+      }
+    }
+
+    window.onThemeChange = renderCharts;
+
+    document.addEventListener('change', function (e) {
+      const f = e.target.closest('[data-filter]');
+      if (!f) return;
+      if (f.getAttribute('data-filter') === 'period') period = f.value;
+      else owner = f.value;
+      window.renderPage();
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>
